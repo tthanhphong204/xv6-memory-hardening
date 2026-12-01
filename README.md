@@ -16,11 +16,13 @@
 ## Luồng hoạt động
 
 1. `allocproc()` trong `kernel/proc.c` sinh `p->stack_canary`.
-2. User process gọi system call `getcanary` lần đầu tại `start()` trong `user/ulib.c`.
+2. Khi `exec()` thay image, kernel sinh guard mới; user process gọi system call `getcanary` tại `start()` trong `user/ulib.c`.
 3. `start()` gán giá trị nhận được cho `__stack_chk_guard`.
 4. GCC lưu `__stack_chk_guard` trên stack khi vào protected function.
 5. Khi function trả về, GCC XOR/so sánh giá trị stack-local với `__stack_chk_guard`.
 6. Nếu khác nhau, GCC gọi `__stack_chk_fail()`; xv6 kết thúc tiến trình bằng `exit(1)`.
+
+`fork()` sao chép cả address space lẫn guard của tiến trình cha, nên kernel giữ cùng giá trị cho child để các stack frame đang hoạt động tiếp tục hợp lệ. Lần `exec()` tiếp theo tạo guard mới cho image mới.
 
 ## Thành phần chính
 
@@ -56,7 +58,7 @@ $ overflow
 Kết quả mong đợi:
 
 - `canary` in dòng `Stack canary normal test passed` và thoát thành công.
-- `overflow` là negative test; canary mismatch phải ngăn function/tiến trình tiếp tục, không được in dòng `ERROR: overflow_test unexpectedly returned`.
+- `overflow` chạy overflow có chủ đích trong child process. Parent chỉ báo test thành công khi child thoát với status `1` do canary mismatch; thông báo `ERROR` không được xuất hiện.
 
 ## Kiểm tra assembly instrument
 

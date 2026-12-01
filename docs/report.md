@@ -29,9 +29,9 @@ Trong `allocproc()` (`kernel/proc.c`), canary được sinh bằng `random_u64()
 p->stack_canary = random_u64();
 ```
 
-Giá trị có được đặt lại `0` trong `freeproc()` để tránh để dữ liệu canary sống sót sau khi process slot được tái sử dụng.
+Giá trị có được đặt lại `0` trong `freeproc()` để tránh để dữ liệu canary sống sót sau khi process slot được tái sử dụng. Khi `fork()` sao chép user address space, child kế thừa canary của parent để guard trong memory khớp với guard của compiler và các stack frame đang chạy. Khi `exec()` thay image, kernel sinh canary mới; `start()` lấy giá trị đó trước khi gọi `main()`.
 
-Lưu ý: implementation `random_u64()` hiện là pseudo-random dựa trên timer, địa chỉ và xorshift. Với mục tiêu lab, giá trị này đã khác nhau theo từng process; nó chưa phải entropy cryptographic.
+Lưu ý: `fork()` giữ guard vì child kế thừa các stack frame và user memory của parent; mỗi image mới nhận guard khi `exec()`. Implementation `random_u64()` hiện là pseudo-random dựa trên timer, địa chỉ và xorshift, chưa phải entropy cryptographic.
 
 ### 2.2 Truyền canary sang user space
 
@@ -110,14 +110,11 @@ Test này xác nhận guard được khởi tạo và không phát cảnh báo s
 
 ```c
 volatile char buffer[16];
-volatile uint64 *guard_slot =
-    (volatile uint64 *)(void *)&buffer[16];
 
 smash_stack(buffer, 80);
-*guard_slot = 0;
 ```
 
-Sau vòng ghi, test ghi trực tiếp giá trị `0` vào guard slot để tạo mismatch xác định. Nếu canary hoạt động, compiler epilogue phát hiện mismatch và gọi `__stack_chk_fail()`.
+Hàm ghi vượt buffer bằng các lần truy cập `volatile`, làm thay đổi canary được compiler đặt trong stack frame. Test chạy overflow trong child process; parent kiểm tra `getcanary()` khớp `__stack_chk_guard` trong child và xác nhận child thoát với status `1` do `__stack_chk_fail()`. Nếu protected function trả về bình thường, test thất bại.
 
 Negative test được đặt tên user binary ngắn là `overflow` để không vượt giới hạn tên file trong xv6 filesystem:
 
@@ -167,9 +164,10 @@ $ overflow
 Attempting stack-smash overflow as a negative test.
 Overflow test starting...
 STACK CANARY MISMATCH
+Stack overflow test passed.
 ```
 
-Test ghi 80 byte qua buffer 16 byte và ghi trực tiếp giá trị `0` vào guard slot tương ứng. Output runtime xác nhận compiler epilogue phát hiện mismatch và `__stack_chk_fail()` thực thi. Tiến trình test thoát với status `1`.
+Test ghi 80 byte qua buffer 16 byte trong child process. Parent xác nhận kernel canary của child khớp compiler guard được kế thừa khi `fork()`, rồi xác nhận child thoát với status `1` sau khi `__stack_chk_fail()` chạy.
 
 ### 4.5 Kiểm tra compiler instrumentation
 

@@ -311,6 +311,9 @@ kfork(void)
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
 
+  // The child inherits the parent's address space, including its stack guard.
+  np->stack_canary = p->stack_canary;
+
   // Cause fork to return 0 in the child.
   np->trapframe->a0 = 0;
 
