@@ -102,6 +102,7 @@ struct proc {
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
 
-  // Per-process stack canary for stack protection.
+  // Stack guard for this process image. Inherited on fork and refreshed on
+  // exec.
   uint64 stack_canary;
 };
