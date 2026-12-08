@@ -29,6 +29,7 @@ OBJS = \
   $K/sysfile.o \
   $K/kernelvec.o \
   $K/plic.o \
+  $K/rand.o \
   $K/virtio_disk.o
 
 # riscv64-unknown-elf- or riscv64-linux-gnu-
@@ -164,9 +165,16 @@ UPROGS=\
 	$U/_forphan\
 	$U/_dorphan\
 	$U/_sync\
+<<<<<<< HEAD
 	$U/_canary\
 	$U/_overflow\
 
+=======
+	$U/_nullderef\
+	$U/_aslrtest\
+	$U/_entropy_dump\
+	$U/_nulltest
+>>>>>>> sondev
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
 
@@ -204,7 +212,6 @@ qemu: check-qemu-version $K/kernel fs.img
 qemu-gdb: $K/kernel .gdbinit fs.img
 	@echo "*** Now run 'gdb' in another window." 1>&2
 	$(QEMU) $(QEMUOPTS) -S $(QEMUGDB)
-
 print-gdbport:
 	@echo $(GDBPORT)
 

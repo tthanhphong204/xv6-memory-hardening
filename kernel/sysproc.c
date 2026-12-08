@@ -110,6 +110,7 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+<<<<<<< HEAD
 
 // Return the current process's stack canary.
 uint64
@@ -118,3 +119,11 @@ sys_getcanary(void)
   return myproc()->stack_canary;
 }
 
+=======
+// System call trả về số ngẫu nhiên từ kernel
+uint64
+sys_getrand(void)
+{
+  return (uint64)rand();
+}
+>>>>>>> sondev

@@ -101,8 +101,12 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+<<<<<<< HEAD
 
   // Stack guard for this process image. Inherited on fork and refreshed on
   // exec.
   uint64 stack_canary;
+=======
+  unsigned long rand_next;     //
+>>>>>>> sondev
 };

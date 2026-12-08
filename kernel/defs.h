@@ -184,7 +184,13 @@ void            virtio_disk_intr(void);
 
 // number of elements in fixed-size array
 #define NELEM(x) (sizeof(x) / sizeof((x)[0]))
+<<<<<<< HEAD
 
 // random.c
 void randominit(void);
 uint64 random_u64(void);
+=======
+// rand.c
+int             rand(void);
+void            srand(unsigned int seed);
+>>>>>>> sondev
