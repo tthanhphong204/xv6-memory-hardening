@@ -83,6 +83,7 @@ int             cpuid(void);
 void            kexit(int);
 int             kfork(void);
 int             growproc(int);
+uint64          proc_memlimit(struct proc *);
 void            proc_mapstacks(pagetable_t);
 pagetable_t     proc_pagetable(struct proc *);
 void            proc_freepagetable(pagetable_t, uint64);
@@ -184,25 +185,6 @@ void            virtio_disk_intr(void);
 
 // number of elements in fixed-size array
 #define NELEM(x) (sizeof(x) / sizeof((x)[0]))
-<<<<<<< HEAD
-<<<<<<< HEAD
-
 // random.c
 void randominit(void);
 uint64 random_u64(void);
-=======
-// rand.c
-int             rand(void);
-void            srand(unsigned int seed);
->>>>>>> sondev
-=======
-// rand.c
-#ifdef __cplusplus
-extern "C" {
-#endif
-    void srand(unsigned long long seed);
-    unsigned long long rand();
-#ifdef __cplusplus
-}
-#endif
->>>>>>> hungdev

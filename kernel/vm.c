@@ -224,6 +224,8 @@ uvmalloc(pagetable_t pagetable, uint64 oldsz, uint64 newsz, int xperm)
     return oldsz;
 
   oldsz = PGROUNDUP(oldsz);
+  if (oldsz < PGSIZE)
+    oldsz = PGSIZE;
   for (a = oldsz; a < newsz; a += PGSIZE) {
     mem = kalloc();
     if (mem == 0) {
@@ -460,7 +462,7 @@ vmfault(pagetable_t pagetable, uint64 psz, uint64 va, int read)
 {
   uint64 mem;
 
-  if (va >= psz)
+  if (va < PGSIZE || va >= psz)
     return 0;
   va = PGROUNDDOWN(va);
   if (ismapped(pagetable, va)) {

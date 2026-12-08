@@ -45,11 +45,6 @@ sys_sbrk(void)
 
   argint(0, &n);
   argint(1, &t);
-  if(n > 0 && myproc()->heap_randomized == 0) {
-    uint64 random_heap_gap = (rand() % 64) * 4096;
-    myproc()->sz += random_heap_gap;
-    myproc()->heap_randomized = 1;
-  }
   addr = myproc()->sz;
 
   if (t == SBRK_EAGER || n < 0) {
@@ -60,9 +55,7 @@ sys_sbrk(void)
     // Lazily allocate memory for this process: increase its memory
     // size but don't allocate memory. If the processes uses the
     // memory, vmfault() will allocate it.
-    if (addr + n < addr)
-      return -1;
-    if (addr + n > TRAPFRAME)
+    if (addr + n < addr || addr + n > proc_memlimit(myproc()))
       return -1;
     myproc()->sz += n;
   }
@@ -115,9 +108,6 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
-<<<<<<< HEAD
-<<<<<<< HEAD
-
 // Return the current process's stack canary.
 uint64
 sys_getcanary(void)
@@ -125,61 +115,54 @@ sys_getcanary(void)
   return myproc()->stack_canary;
 }
 
-=======
-// System call trả về số ngẫu nhiên từ kernel
 uint64
-sys_getrand(void)
+sys_mmap(void)
 {
-  return (uint64)rand();
-}
->>>>>>> sondev
-=======
-// ==========================================
-// BẮT ĐẦU SYSTEM CALL MMAP CÓ TÍCH HỢP ASLR
-// ==========================================
-uint64 sys_mmap(void) {
-  uint64 length;
-  int prot, flags, fd, offset;
-
-  // 1. Lấy các tham số mà tiến trình User gửi xuống
-  argaddr(0, &length);
-  argint(1, &prot);
-  argint(2, &flags);
-  argint(3, &fd);
-  argint(4, &offset);
-
+  int length;
   struct proc *p = myproc();
-  
-  // 2. Tìm một khe VMA trống trong "sổ tay" của tiến trình
   struct vma *v = 0;
-  for(int i = 0; i < NVMA; i++) {
-    if(p->vmas[i].valid == 0) {
+  uint64 size, addr, mapped = 0;
+
+  argint(0, &length);
+  if (length <= 0)
+    return -1;
+
+  size = PGROUNDUP((uint64)length);
+  if (size > TRAPFRAME - PGSIZE || p->aslr_mmap_base < size + PGSIZE)
+    return -1;
+  addr = p->aslr_mmap_base - size;
+  if (addr < PGROUNDUP(p->sz) + PGSIZE)
+    return -1;
+
+  for (int i = 0; i < NVMA; i++) {
+    if (!p->vmas[i].valid) {
       v = &p->vmas[i];
       break;
     }
   }
-  if(v == 0) return -1; // Báo lỗi nếu tiến trình đã dùng hết 16 vùng VMA
+  if (v == 0)
+    return -1;
 
-  // 3. THUẬT TOÁN ASLR (Ngẫu nhiên hóa vị trí)
-  // Làm tròn kích thước yêu cầu lên bội số của trang nhớ (4096 bytes)
-  length = PGROUNDUP(length);
-  
-  // Cấp phát theo hướng từ trên xuống dưới (gắn với aslr_mmap_base đã sinh ngẫu nhiên ở proc.c)
-  p->aslr_mmap_base -= length;
-  uint64 alloc_addr = p->aslr_mmap_base;
+  for (mapped = 0; mapped < size; mapped += PGSIZE) {
+    char *mem = kalloc();
+    if (mem == 0)
+      goto error;
+    memset(mem, 0, PGSIZE);
+    if (mappages(p->pagetable, addr + mapped, PGSIZE, (uint64)mem,
+                 PTE_R | PTE_W | PTE_U) < 0) {
+      kfree(mem);
+      goto error;
+    }
+  }
 
-  // 4. Ghi chép thông tin vào cấu trúc VMA để quản lý
   v->valid = 1;
-  v->addr = alloc_addr;
-  v->length = length;
-  v->prot = prot;
-  v->flags = flags;
-  // (Lưu ý: Phần map với file vật lý trên ổ cứng sẽ được làm chi tiết vào tuần sau)
-  
-  // Trả về địa chỉ ngẫu nhiên cho User-space
-  return alloc_addr;
+  v->addr = addr;
+  v->length = size;
+  p->aslr_mmap_base = addr - PGSIZE;
+  return addr;
+
+error:
+  if (mapped > 0)
+    uvmunmap(p->pagetable, addr, mapped / PGSIZE, 1);
+  return -1;
 }
-// ==========================================
-// KẾT THÚC SYSTEM CALL MMAP
-// ==========================================
->>>>>>> hungdev

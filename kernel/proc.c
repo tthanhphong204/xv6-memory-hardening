@@ -124,18 +124,14 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
-<<<<<<< HEAD
-
-  // Generate a unique stack canary for this process.
   p->stack_canary = random_u64();
-=======
-  
-  for(int i = 0; i < NVMA; i++) {
-      p->vmas[i].valid = 0;
-    }
-  uint64 mmap_random_gap = (((uint64)rand()) % 32) + 1;
-  p->aslr_mmap_base = MAXVA - (2 * PGSIZE) - (mmap_random_gap * PGSIZE);
->>>>>>> hungdev
+  p->aslr_stack_offset = 0;
+  p->aslr_heap_offset = 0;
+  p->aslr_mmap_base =
+      TRAPFRAME - ((random_u64() % 1024) + 1) * PGSIZE;
+  for (int i = 0; i < NVMA; i++)
+    p->vmas[i].valid = 0;
+
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
     freeproc(p);
@@ -156,7 +152,6 @@ found:
   memset(&p->context, 0, sizeof(p->context));
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
-  p->rand_next = 123456789 + p->pid * 97;
   return p;
 }
 
@@ -169,6 +164,12 @@ freeproc(struct proc *p)
   if (p->trapframe)
     kfree((void *)p->trapframe);
   p->trapframe = 0;
+  for (int i = 0; i < NVMA; i++) {
+    if (p->pagetable && p->vmas[i].valid)
+      uvmunmap(p->pagetable, p->vmas[i].addr,
+               p->vmas[i].length / PGSIZE, 1);
+    p->vmas[i].valid = 0;
+  }
   if (p->pagetable)
     proc_freepagetable(p->pagetable, p->sz);
   p->pagetable = 0;
@@ -178,28 +179,10 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
-<<<<<<< HEAD
   p->stack_canary = 0;
-=======
-  p->sz = 0;
-  p->pid = 0;
-  p->name[0] = 0;
-  p->chan = 0;
-  p->killed = 0;
-  
-  // ==========================================
-  // BẮT ĐẦU DỌN DẸP VMA
-  // ==========================================
-  for(int i = 0; i < NVMA; i++) {
-    if(p->vmas[i].valid) {
-      // (Tuần sau làm mmap hoàn chỉnh sẽ gọi hàm unmap ở đây)
-      p->vmas[i].valid = 0;
-    }
-  }
-  // ==========================================
-  // KẾT THÚC DỌN DẸP VMA
-  // ==========================================
->>>>>>> hungdev
+  p->aslr_stack_offset = 0;
+  p->aslr_heap_offset = 0;
+  p->aslr_mmap_base = 0;
   p->state = UNUSED;
 }
 
@@ -273,7 +256,7 @@ growproc(int n)
 
   sz = p->sz;
   if (n > 0) {
-    if (sz + n > TRAPFRAME) {
+    if (sz + n < sz || sz + n > proc_memlimit(p)) {
       return -1;
     }
     if ((sz = uvmalloc(p->pagetable, sz, sz + n, PTE_W)) == 0) {
@@ -284,6 +267,18 @@ growproc(int n)
   }
   p->sz = sz;
   return 0;
+}
+
+uint64
+proc_memlimit(struct proc *p)
+{
+  uint64 limit = TRAPFRAME;
+
+  for (int i = 0; i < NVMA; i++) {
+    if (p->vmas[i].valid && p->vmas[i].addr < limit)
+      limit = p->vmas[i].addr;
+  }
+  return limit;
 }
 
 // Create a new process, copying the parent.
@@ -307,12 +302,40 @@ kfork(void)
     return -1;
   }
   np->sz = p->sz;
+  for (i = 0; i < NVMA; i++) {
+    if (!p->vmas[i].valid)
+      continue;
 
+    np->vmas[i] = p->vmas[i];
+    for (uint64 offset = 0; offset < p->vmas[i].length;
+         offset += PGSIZE) {
+      pte_t *pte = walk(p->pagetable, p->vmas[i].addr + offset, 0);
+      char *mem;
+      if (pte == 0 || (*pte & PTE_V) == 0)
+        panic("fork: missing mmap page");
+      if ((mem = kalloc()) == 0) {
+        freeproc(np);
+        release(&np->lock);
+        return -1;
+      }
+      memmove(mem, (char *)PTE2PA(*pte), PGSIZE);
+      if (mappages(np->pagetable, p->vmas[i].addr + offset, PGSIZE,
+                   (uint64)mem, PTE_FLAGS(*pte)) != 0) {
+        kfree(mem);
+        freeproc(np);
+        release(&np->lock);
+        return -1;
+      }
+    }
+  }
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
 
-  // The child inherits the parent's address space, including its stack guard.
+  // The child inherits the parent's address space and stack guard.
   np->stack_canary = p->stack_canary;
+  np->aslr_stack_offset = p->aslr_stack_offset;
+  np->aslr_heap_offset = p->aslr_heap_offset;
+  np->aslr_mmap_base = p->aslr_mmap_base;
 
   // Cause fork to return 0 in the child.
   np->trapframe->a0 = 0;

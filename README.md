@@ -1,74 +1,48 @@
 # xv6 Memory Hardening
 
-Đồ án bổ sung cơ chế stack canary cho xv6 RISC-V. Hệ thống cấp một giá trị canary 64-bit riêng cho mỗi tiến trình, truyền canary sang user space khi chương trình bắt đầu và dùng GCC stack protector để kiểm tra giá trị đó trước khi protected function trả về.
+This xv6 RISC-V fork implements memory-hardening exercises:
 
-## Tính năng
+- User virtual page zero is left unmapped; a NULL dereference is killed instead
+  of being serviced as a lazy allocation.
+- `exec()` randomizes the stack gap and initial heap base. Anonymous `mmap()`
+  allocations use a per-image randomized base below the reserved trapframe.
+- The kernel uses a locked 64-bit PRNG for ASLR placement and process canaries.
+- User programs are built with GCC stack protection. Each image gets a fresh
+  process canary, exported through `getcanary()` to initialize the compiler
+  guard; `fork()` inherits the guard.
 
-- Canary riêng cho từng tiến trình.
-- Sinh canary bằng `random_u64()` trong quá trình cấp process.
-- System call `getcanary` chuyển canary từ kernel sang user space.
-- Khởi tạo `__stack_chk_guard` trong `start()`.
-- GCC `-fstack-protector-strong` instrument các hàm user có nguy cơ overflow.
-- Hàm `__stack_chk_fail()` kết thúc tiến trình với exit status `1`.
-- Chương trình smoke test `canary`.
-- Chương trình negative test `overflow`.
+The kernel PRNG is seeded from the RISC-V timer and an address. This is useful
+for the xv6 exercise, but it is not a cryptographically secure entropy source.
+The anonymous `mmap(int length)` interface is deliberately small: it maps
+zero-filled read/write pages, has no file backing or `munmap()`, and is intended
+to exercise randomized mapping placement rather than provide a full POSIX API.
 
-## Luồng hoạt động
+## Build and run
 
-1. `allocproc()` trong `kernel/proc.c` sinh `p->stack_canary`.
-2. Khi `exec()` thay image, kernel sinh guard mới; user process gọi system call `getcanary` tại `start()` trong `user/ulib.c`.
-3. `start()` gán giá trị nhận được cho `__stack_chk_guard`.
-4. GCC lưu `__stack_chk_guard` trên stack khi vào protected function.
-5. Khi function trả về, GCC XOR/so sánh giá trị stack-local với `__stack_chk_guard`.
-6. Nếu khác nhau, GCC gọi `__stack_chk_fail()`; xv6 kết thúc tiến trình bằng `exit(1)`.
-
-`fork()` sao chép cả address space lẫn guard của tiến trình cha, nên kernel giữ cùng giá trị cho child để các stack frame đang hoạt động tiếp tục hợp lệ. Lần `exec()` tiếp theo tạo guard mới cho image mới.
-
-## Thành phần chính
-
-- `kernel/proc.h`: trường `stack_canary` trong `struct proc`.
-- `kernel/proc.c`: cấp và giải phóng canary cùng vòng đời process.
-- `kernel/sysproc.c`: implementation syscall `getcanary`.
-- `kernel/syscall.c`, `kernel/syscall.h`: đăng ký và số syscall.
-- `kernel/random.c`: nguồn sinh giá trị 64-bit.
-- `user/ulib.c`: khởi tạo guard và xử lý canary mismatch.
-- `user/canary.c`: test trường hợp bình thường.
-- `user/exploit_overflow.c`: test cố tình ghi vượt buffer stack.
-- `Makefile`: bật `-fstack-protector-strong` cho user program.
-- `docs/report.md`: báo cáo thiết kế, kiểm thử và đánh giá.
-
-## Build
-
-Cần có RISC-V GCC toolchain và `qemu-system-riscv64`.
+Install a RISC-V GCC toolchain and `qemu-system-riscv64`, then run:
 
 ```sh
-make clean
-make
-make fs.img
+make -B kernel/kernel fs.img
 make qemu
 ```
 
-Trong shell xv6:
+In the xv6 shell, run `canary`, `overflow`, `nullderef`, `aslrtest`, and
+`entropy_dump`. The NULL test should be terminated by xv6; the stack overflow
+test should report a canary mismatch.
 
-```text
-$ canary
-$ overflow
-```
+## Measure ASLR
 
-Kết quả mong đợi:
-
-- `canary` in dòng `Stack canary normal test passed` và thoát thành công.
-- `overflow` chạy overflow có chủ đích trong child process. Parent chỉ báo test thành công khi child thoát với status `1` do canary mismatch; thông báo `ERROR` không được xuất hiện.
-
-## Kiểm tra assembly instrument
+With QEMU and Python's `pexpect` module installed:
 
 ```sh
-riscv64-unknown-elf-objdump -d user/_overflow
+python3 scripts/measure_entropy.py
+python3 scripts/analyze_entropy.py
 ```
 
-Trong assembly của `overflow_test`, cần thấy:
+The measurement program runs `entropy_dump` 1000 times in one xv6 boot and
+records stack, heap, and anonymous-mmap addresses in
+`scripts/entropy_data.csv`. The analyzer reports unique addresses and observed
+Shannon entropy; this is an empirical distribution, not a proof of
+cryptographic security.
 
-- load giá trị `__stack_chk_guard`;
-- lưu guard vào stack-local;
-- epilogue XOR/so sánh guard với bản giá trị trên stack;
-- nhánh gọi `__stack_chk_fail`.
+See [docs/report.md](./docs/report.md) for design and validation details.

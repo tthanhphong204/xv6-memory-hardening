@@ -29,7 +29,9 @@ kexec(char *path, char **argv)
 {
   char *s, *last;
   int i, off;
-  uint64 argc, sz = 0, sp, ustack[MAXARG], stackbase;
+  uint64 argc, sz = PGSIZE, sp, ustack[MAXARG], stackbase;
+  uint64 stack_gap, heap_gap, mmap_base;
+  struct vma oldvmas[NVMA];
   struct elfhdr elf;
   struct inode *ip;
   struct proghdr ph;
@@ -66,6 +68,8 @@ kexec(char *path, char **argv)
       goto bad;
     if (ph.vaddr + ph.memsz < ph.vaddr)
       goto bad;
+    if (ph.vaddr < PGSIZE || ph.vaddr + ph.memsz > TRAPFRAME)
+      goto bad;
     if (ph.vaddr % PGSIZE != 0)
       goto bad;
     uint64 sz1;
@@ -76,7 +80,6 @@ kexec(char *path, char **argv)
     if (loadseg(pagetable, ph.vaddr, ip, ph.off, ph.filesz) < 0)
       goto bad;
   }
-  uvmclear(pagetable, 0);
   iunlockput(ip);
   end_op();
   ip = 0;
@@ -87,36 +90,24 @@ kexec(char *path, char **argv)
   // Allocate some pages at the next page boundary.
   // Make the first inaccessible as a stack guard.
   // Use the rest as the user stack.
-<<<<<<< HEAD
-  // Cấp phát Stack với cơ chế ASLR (Address Space Layout Randomization)
   sz = PGROUNDUP(sz);
   uint64 sz1;
-  
-  // Tạo độ dịch ngẫu nhiên (ví dụ: dao động trong khoảng từ 0 đến 3 trang nhớ)
-  uint64 rand_offset = (rand() % 4) * PGSIZE;
-  
-  // Cấp phát mở rộng không gian bộ nhớ (cộng thêm dung lượng dự phòng cho độ dịch)
-  if((sz1 = uvmalloc(pagetable, sz, sz + (USERSTACK + 5) * PGSIZE, PTE_W)) == 0)
-=======
-  uint64 sz1;
-  sz = PGROUNDUP(sz);
-  uint64 random_gap = (rand() % 128) + 1;
-  p->aslr_stack_offset = random_gap * PGSIZE;
-  p->heap_randomized = 0;
-  sz += p->aslr_stack_offset;
-
-  if((sz1 = uvmalloc(pagetable, sz, sz + 2*PGSIZE, PTE_R | PTE_W | PTE_U)) == 0)
->>>>>>> hungdev
+  stack_gap = ((random_u64() % 64) + 1) * PGSIZE;
+  stackbase = sz + stack_gap + PGSIZE;
+  uint64 stacktop = stackbase + USERSTACK * PGSIZE;
+  if (stacktop > TRAPFRAME)
     goto bad;
-  
+  if ((sz1 = uvmalloc(pagetable, stackbase - PGSIZE, stacktop, PTE_W)) == 0)
+    goto bad;
+  uvmclear(pagetable, stackbase - PGSIZE);
   sz = sz1;
-  
-  // Thiết lập trang bảo vệ (guard page) ở đầu vùng nhớ cấp phát
-  uvmclear(pagetable, sz - (USERSTACK + 5) * PGSIZE);
-  
-  // Dịch chuyển vị trí khởi tạo của Stack pointer (sp) và stackbase theo độ lệch ngẫu nhiên
-  sp = sz - rand_offset;
-  stackbase = sp - USERSTACK * PGSIZE;
+  sp = stacktop;
+
+  heap_gap = ((random_u64() % 64) + 1) * PGSIZE;
+  mmap_base = TRAPFRAME - ((random_u64() % 1024) + 1) * PGSIZE;
+  if (sz + heap_gap > TRAPFRAME)
+    goto bad;
+  sz += heap_gap;
 
   // Copy argument strings into new stack, remember their
   // addresses in ustack[].
@@ -153,13 +144,21 @@ kexec(char *path, char **argv)
 
   // Commit to the user image.
   oldpagetable = p->pagetable;
+  memmove(oldvmas, p->vmas, sizeof(oldvmas));
+  memset(p->vmas, 0, sizeof(p->vmas));
   p->pagetable = pagetable;
-  p->aslr_heap_offset = (rand() % 16 + 1) * PGSIZE;
-  sz += p->aslr_heap_offset;
+  p->aslr_stack_offset = stack_gap;
+  p->aslr_heap_offset = heap_gap;
+  p->aslr_mmap_base = mmap_base;
   p->sz = sz;
   p->trapframe->epc = elf.entry; // initial program counter = ulib.c:start()
   p->trapframe->sp = sp;         // initial stack pointer
   p->stack_canary = random_u64();
+  for (i = 0; i < NVMA; i++) {
+    if (oldvmas[i].valid)
+      uvmunmap(oldpagetable, oldvmas[i].addr,
+               oldvmas[i].length / PGSIZE, 1);
+  }
   proc_freepagetable(oldpagetable, oldsz);
 
   return argc; // this ends up in a0, the first argument to main(argc, argv)
