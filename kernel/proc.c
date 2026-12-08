@@ -125,6 +125,8 @@ found:
   p->pid = allocpid();
   p->state = USED;
 
+  // Generate a unique stack canary for this process.
+  p->stack_canary = random_u64();
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
     freeproc(p);
@@ -167,6 +169,7 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+  p->stack_canary = 0;
   p->state = UNUSED;
 }
 
@@ -277,6 +280,9 @@ kfork(void)
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
+
+  // The child inherits the parent's address space, including its stack guard.
+  np->stack_canary = p->stack_canary;
 
   // Cause fork to return 0 in the child.
   np->trapframe->a0 = 0;
