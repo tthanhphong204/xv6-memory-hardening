@@ -124,18 +124,13 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
-<<<<<<< HEAD
-
-  // Generate a unique stack canary for this process.
   p->stack_canary = random_u64();
-=======
-  
-  for(int i = 0; i < NVMA; i++) {
-      p->vmas[i].valid = 0;
-    }
-  uint64 mmap_random_gap = (((uint64)rand()) % 32) + 1;
-  p->aslr_mmap_base = MAXVA - (2 * PGSIZE) - (mmap_random_gap * PGSIZE);
->>>>>>> hungdev
+  p->aslr_stack_offset = 0;
+  p->aslr_heap_offset = 0;
+  p->aslr_mmap_base = TRAPFRAME - ((random_u64() % 1024) + 1) * PGSIZE;
+  for (int i = 0; i < NVMA; i++)
+    p->vmas[i].valid = 0;
+
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
     freeproc(p);
@@ -156,7 +151,6 @@ found:
   memset(&p->context, 0, sizeof(p->context));
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
-  p->rand_next = 123456789 + p->pid * 97;
   return p;
 }
 
@@ -178,28 +172,12 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
-<<<<<<< HEAD
   p->stack_canary = 0;
-=======
-  p->sz = 0;
-  p->pid = 0;
-  p->name[0] = 0;
-  p->chan = 0;
-  p->killed = 0;
-  
-  // ==========================================
-  // BẮT ĐẦU DỌN DẸP VMA
-  // ==========================================
-  for(int i = 0; i < NVMA; i++) {
-    if(p->vmas[i].valid) {
-      // (Tuần sau làm mmap hoàn chỉnh sẽ gọi hàm unmap ở đây)
-      p->vmas[i].valid = 0;
-    }
-  }
-  // ==========================================
-  // KẾT THÚC DỌN DẸP VMA
-  // ==========================================
->>>>>>> hungdev
+  p->aslr_stack_offset = 0;
+  p->aslr_heap_offset = 0;
+  p->aslr_mmap_base = 0;
+  for (int i = 0; i < NVMA; i++)
+    p->vmas[i].valid = 0;
   p->state = UNUSED;
 }
 

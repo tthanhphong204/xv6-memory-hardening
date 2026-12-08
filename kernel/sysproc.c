@@ -45,11 +45,6 @@ sys_sbrk(void)
 
   argint(0, &n);
   argint(1, &t);
-  if(n > 0 && myproc()->heap_randomized == 0) {
-    uint64 random_heap_gap = (rand() % 64) * 4096;
-    myproc()->sz += random_heap_gap;
-    myproc()->heap_randomized = 1;
-  }
   addr = myproc()->sz;
 
   if (t == SBRK_EAGER || n < 0) {
@@ -115,8 +110,6 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
-<<<<<<< HEAD
-<<<<<<< HEAD
 // ==========================================
 // BẮT ĐẦU SYSTEM CALL MMAP CÓ TÍCH HỢP ASLR
 // ==========================================
@@ -145,9 +138,13 @@ uint64 sys_mmap(void) {
 
   // 3. THUẬT TOÁN ASLR (Ngẫu nhiên hóa vị trí)
   // Làm tròn kích thước yêu cầu lên bội số của trang nhớ (4096 bytes)
+  if (length == 0 || length > TRAPFRAME - PGSIZE)
+    return -1;
   length = PGROUNDUP(length);
-  
+
   // Cấp phát theo hướng từ trên xuống dưới (gắn với aslr_mmap_base đã sinh ngẫu nhiên ở proc.c)
+  if (p->aslr_mmap_base < length + p->sz + PGSIZE)
+    return -1;
   p->aslr_mmap_base -= length;
   uint64 alloc_addr = p->aslr_mmap_base;
 
@@ -157,6 +154,8 @@ uint64 sys_mmap(void) {
   v->length = length;
   v->prot = prot;
   v->flags = flags;
+  v->f = 0;
+  v->offset = offset;
   // (Lưu ý: Phần map với file vật lý trên ổ cứng sẽ được làm chi tiết vào tuần sau)
   
   // Trả về địa chỉ ngẫu nhiên cho User-space
@@ -165,15 +164,6 @@ uint64 sys_mmap(void) {
 // ==========================================
 // KẾT THÚC SYSTEM CALL MMAP
 // ==========================================
-=======
-// System call trả về số ngẫu nhiên từ kernel
-uint64
-sys_getrand(void)
-{
-  return (uint64)rand();
-}
->>>>>>> sondev
-=======
 
 // Return the current process's stack canary.
 uint64
@@ -181,5 +171,3 @@ sys_getcanary(void)
 {
   return myproc()->stack_canary;
 }
-
->>>>>>> phongdev

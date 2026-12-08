@@ -30,6 +30,7 @@ kexec(char *path, char **argv)
   char *s, *last;
   int i, off;
   uint64 argc, sz = 0, sp, ustack[MAXARG], stackbase;
+  uint64 heap_offset;
   struct elfhdr elf;
   struct inode *ip;
   struct proghdr ph;
@@ -87,36 +88,19 @@ kexec(char *path, char **argv)
   // Allocate some pages at the next page boundary.
   // Make the first inaccessible as a stack guard.
   // Use the rest as the user stack.
-<<<<<<< HEAD
-  uint64 sz1;
   sz = PGROUNDUP(sz);
-  uint64 random_gap = (rand() % 128) + 1;
-  p->aslr_stack_offset = random_gap * PGSIZE;
-  p->heap_randomized = 0;
-  sz += p->aslr_stack_offset;
+  p->aslr_stack_offset = (random_u64() % 128) * PGSIZE;
+  uint64 sz1;
+  uint64 stack_guard = sz + p->aslr_stack_offset;
+  uint64 stack_top = stack_guard + (USERSTACK + 1) * PGSIZE;
 
-  if((sz1 = uvmalloc(pagetable, sz, sz + 2*PGSIZE, PTE_R | PTE_W | PTE_U)) == 0)
-=======
-  // Cấp phát Stack với cơ chế ASLR (Address Space Layout Randomization)
-  sz = PGROUNDUP(sz);
-  uint64 sz1;
-  
-  // Tạo độ dịch ngẫu nhiên (ví dụ: dao động trong khoảng từ 0 đến 3 trang nhớ)
-  uint64 rand_offset = (rand() % 4) * PGSIZE;
-  
-  // Cấp phát mở rộng không gian bộ nhớ (cộng thêm dung lượng dự phòng cho độ dịch)
-  if((sz1 = uvmalloc(pagetable, sz, sz + (USERSTACK + 5) * PGSIZE, PTE_W)) == 0)
->>>>>>> sondev
+  if (stack_top >= TRAPFRAME ||
+      (sz1 = uvmalloc(pagetable, stack_guard, stack_top, PTE_W)) == 0)
     goto bad;
-  
+  uvmclear(pagetable, stack_guard);
   sz = sz1;
-  
-  // Thiết lập trang bảo vệ (guard page) ở đầu vùng nhớ cấp phát
-  uvmclear(pagetable, sz - (USERSTACK + 5) * PGSIZE);
-  
-  // Dịch chuyển vị trí khởi tạo của Stack pointer (sp) và stackbase theo độ lệch ngẫu nhiên
-  sp = sz - rand_offset;
-  stackbase = sp - USERSTACK * PGSIZE;
+  sp = stack_top;
+  stackbase = stack_top - USERSTACK * PGSIZE;
 
   // Copy argument strings into new stack, remember their
   // addresses in ustack[].
@@ -152,10 +136,13 @@ kexec(char *path, char **argv)
   safestrcpy(p->name, last, sizeof(p->name));
 
   // Commit to the user image.
+  heap_offset = (random_u64() % 64) * PGSIZE;
+  if (sz + heap_offset >= TRAPFRAME)
+    goto bad;
+  sz += heap_offset;
   oldpagetable = p->pagetable;
   p->pagetable = pagetable;
-  p->aslr_heap_offset = (rand() % 16 + 1) * PGSIZE;
-  sz += p->aslr_heap_offset;
+  p->aslr_heap_offset = heap_offset;
   p->sz = sz;
   p->trapframe->epc = elf.entry; // initial program counter = ulib.c:start()
   p->trapframe->sp = sp;         // initial stack pointer

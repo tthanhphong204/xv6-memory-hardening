@@ -117,29 +117,11 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
-<<<<<<< HEAD
-<<<<<<< HEAD
-<<<<<<< HEAD
-  struct file *ofile[NOFILE];
-  struct inode *cwd;
-  char name[16];
-=======
->>>>>>> phongdev
-
   // Stack guard for this process image. Inherited on fork and refreshed on
   // exec.
   uint64 stack_canary;
-=======
   uint64 aslr_stack_offset;
-  int heap_randomized;         // Đánh dấu đã random Heap hay chưa
   uint64 aslr_heap_offset;
-<<<<<<< HEAD
->>>>>>> hungdev
-=======
-  uint64 aslr_mmap_base;   // Địa chỉ nền ngẫu nhiên cấp cho mmap
-  struct vma vmas[NVMA];   // Mảng lưu trữ các vùng mmap của tiến trình này
->>>>>>> hungdev
-=======
-  unsigned long rand_next;     //
->>>>>>> sondev
+  uint64 aslr_mmap_base;       // Địa chỉ nền ngẫu nhiên cấp cho mmap
+  struct vma vmas[NVMA];       // Các vùng mmap của tiến trình
 };

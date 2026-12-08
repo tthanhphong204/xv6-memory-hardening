@@ -2,25 +2,19 @@
 #include "kernel/stat.h"
 #include "user/user.h"
 
-<<<<<<< HEAD
-int main(int argc, char *argv[]) {
-    int stack_var = 0;              // Biến này được cấp phát trên Stack
-    void* heap_var = malloc(16);    // Biến này được cấp phát trên Heap
-
-    printf("Stack address: %p\n", &stack_var);
-    printf("Heap address: %p\n", heap_var);
-
-    free(heap_var);
-    exit(0);
-=======
 int main(int argc, char *argv[])
 {
-  // Khai báo biến cục bộ để lấy địa chỉ Stack
   int local_var = 0;
-  
-  // In ra địa chỉ dưới định dạng chuẩn để dễ dàng parse/đọc log sau này
-  printf("ENTROPY_DUMP: stack_addr=%p\n", (void*)&local_var);
-  
+  void *heap_var = malloc(16);
+  void *mmap_addr = mmap(4096);
+  if (heap_var == 0 || mmap_addr == (void *)-1) {
+    printf("Lỗi: không cấp phát được vùng nhớ.\n");
+    exit(1);
+  }
+
+  printf("Địa chỉ Stack: %p\n", (void *)&local_var);
+  printf("Địa chỉ Heap: %p\n", heap_var);
+  printf("Địa chỉ mmap: %p\n", mmap_addr);
+  free(heap_var);
   exit(0);
->>>>>>> sondev
 }

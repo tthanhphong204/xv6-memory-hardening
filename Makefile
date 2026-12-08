@@ -166,35 +166,11 @@ UPROGS=\
 	$U/_forphan\
 	$U/_dorphan\
 	$U/_sync\
-<<<<<<< HEAD
-<<<<<<< HEAD
-<<<<<<< HEAD
-	$U/_nullderef
-=======
-        $U/_canary\
-=======
 	$U/_canary\
-<<<<<<< HEAD
-<<<<<<< HEAD
->>>>>>> phongdev
-=======
-	$U/_exploit_overflow\
->>>>>>> phongdev
-=======
 	$U/_overflow\
->>>>>>> phongdev
-
->>>>>>> phongdev
-=======
 	$U/_nullderef\
-<<<<<<< HEAD
-	$U/_aslrtest
->>>>>>> sondev
-=======
 	$U/_aslrtest\
-	$U/_entropy_dump\
 	$U/_nulltest
->>>>>>> sondev
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
 

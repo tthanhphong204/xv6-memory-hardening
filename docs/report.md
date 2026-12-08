@@ -1,12 +1,15 @@
-# Báo cáo đồ án: Stack Canary cho xv6
+# Báo cáo đồ án: Memory Protection Hardening cho xv6
 
 ## 1. Mục tiêu
 
-Bổ sung stack canary cho user process trong xv6 RISC-V, bảo vệ stack frame khỏi buffer overflow cơ bản bằng cơ chế được compiler tự động instrument.
+Bổ sung bốn cơ chế bảo vệ bộ nhớ cho xv6 RISC-V: chặn truy cập user vào trang 0, ASLR cho stack/heap/mmap base, nguồn pseudo-random trong kernel và stack canary cho user process.
 
 Kết quả cần đạt:
 
 - Mỗi tiến trình có một giá trị canary riêng.
+- User không thể truy cập địa chỉ ảo 0.
+- Vị trí stack, heap và mmap base thay đổi theo process.
+- Có thể ghi lại và phân tích 1000 mẫu địa chỉ.
 - Canary được khởi tạo trước khi user program chạy.
 - Protected function lưu và kiểm tra canary thực sự trước khi trả về.
 - Negative test ghi vượt vùng buffer phải kích hoạt cơ chế phát hiện.
@@ -90,6 +93,12 @@ void __stack_chk_fail(void)
 
 Như vậy, một mismatch kết thúc tiến trình thay vì cho phép hàm trả về với return address/stack frame đã bị chỉnh sửa.
 
+### 2.5 Trang 0 và ASLR
+
+`exec()` xóa quyền user (`PTE_U`) khỏi PTE của trang 0 sau khi nạp ELF. User dereference NULL vì vậy gây page fault. `random_u64()` là nguồn pseudo-random dùng chung; `exec()` chọn độ lệch stack, lần `sbrk()` đầu tiên chọn khoảng trống heap, còn `allocproc()` chọn mmap base. System call `mmap()` hiện trả về địa chỉ ngẫu nhiên và ghi nhận VMA, nhưng chưa cấp/map trang vật lý.
+
+`scripts/measure_entropy.py` chạy `entropy_dump` 1000 lần, ghi địa chỉ Stack/Heap/mmap vào CSV; `scripts/analyze_entropy.py` báo số địa chỉ duy nhất và Shannon entropy từng vùng.
+
 ## 3. Chương trình kiểm thử
 
 ### 3.1 Test bình thường
@@ -121,6 +130,10 @@ Negative test được đặt tên user binary ngắn là `overflow` để khôn
 ```make
 $U/_overflow
 ```
+
+### 3.3 Đối chứng exploit NULL
+
+`user/nulltest.c` dereference NULL trong tiến trình con. Trên xv6 gốc có trang 0 user-accessible, child hoàn tất và parent báo exploit thành công; trên kernel hardened, child bị page fault tại địa chỉ 0 và parent báo truy cập đã bị chặn. Trong lượt kiểm thử hiện tại, xác nhận runtime được thực hiện trên kernel hardened.
 
 ## 4. Kết quả kiểm thử
 
@@ -178,24 +191,42 @@ Assembly của `overflow_test` xác nhận:
 - guard được XOR/so sánh với giá trị global;
 - `__stack_chk_fail` là nhánh sai.
 
+### 4.6 Đo entropy ASLR
+
+Chạy `scripts/measure_entropy.py` 1000 lần trong QEMU và phân tích bằng `scripts/analyze_entropy.py` cho kết quả:
+
+| Vùng nhớ | Địa chỉ khác nhau | Entropy Shannon |
+| --- | ---: | ---: |
+| Stack | 128 | 6.89 bits |
+| Heap | 178 | 7.21 bits |
+| mmap | 621 | 9.11 bits |
+
+Các mẫu xác nhận địa chỉ thay đổi giữa các lần chạy. Đây là entropy thực nghiệm của mẫu đo, không phải cam kết entropy mật mã.
+
 ## 5. Hạn chế
 
 - Stack protector chỉ được bật cho user program, không phải kernel.
-- Phạm vi hiện tại là phát hiện stack corruption tại protected function epilogue, không ngăn mọi illegal memory access.
-- Canary chưa được random cryptographically.
+- `random_u64()` là pseudo-random khởi tạo từ timer và địa chỉ kernel, không phải nguồn entropy cryptographic.
+- `mmap()` hiện chỉ chọn/ghi nhận vùng địa chỉ; chưa ánh xạ trang vật lý hoặc hỗ trợ file-backed mapping.
+- PIE và ngẫu nhiên hóa địa chỉ code chưa được triển khai.
+- Stack protector phát hiện stack corruption ở epilogue của hàm được compiler instrument; không ngăn mọi illegal memory access.
 - GCC instrument phụ thuộc compiler flag và không bảo vệ mọi trường hợp bằng ngôn ngữ C.
-- Không bổ sung ASLR, NX và control-flow integrity.
+- Chưa bổ sung NX và control-flow integrity.
 
 ## 6. Kết luận
 
-Đồ án đã tích hợp stack canary theo process trong xv6, truyền giá trị qua system call, khởi tạo guard trong runtime user và kiểm tra guard bởi GCC trước khi protected function trả về.
+Đồ án hợp nhất các thay đổi hardening vào xv6 hiện có: trang 0 không truy cập được từ user, ASLR được áp dụng cho stack/heap/mmap base, kernel cung cấp pseudo-random values, và GCC stack protector kiểm tra canary theo process trước khi protected function trả về.
 
 Các thành phẩm chính:
 
 - `kernel/proc.h`, `kernel/proc.c`: thiết kế canary theo process.
+- `kernel/exec.c`, `kernel/sysproc.c`: unmapped page 0 và ASLR cho stack/heap/mmap.
+- `kernel/random.c`: nguồn pseudo-random trong kernel.
 - `kernel/sysproc.c`, `kernel/syscall.c`, `kernel/syscall.h`: system call canary.
 - `user/ulib.c`: guard initialization và fail handler.
 - `Makefile`: compiler instrumentation.
 - `user/canary.c`: test bình thường.
 - `user/exploit_overflow.c`: negative overflow test.
+- `user/nullderef.c`, `user/entropy_dump.c`: kiểm tra NULL và thu thập địa chỉ.
+- `scripts/measure_entropy.py`, `scripts/analyze_entropy.py`: đo 1000 mẫu và phân tích entropy.
 - `README.md` và `docs/report.md`: tài liệu và báo cáo.

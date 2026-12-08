@@ -78,7 +78,7 @@ copyin(char *s)
 void
 copyout(char *s)
 {
-  uint64 addrs[] = {0LL,          0x80000000LL, 0x3fffffe000,
+  uint64 addrs[] = {0LL,          0x100LL,      0x80000000LL, 0x3fffffe000,
                     0x3ffffff000, 0x4000000000, 0xffffffffffffffff};
 
   for (int ai = 0; ai < sizeof(addrs) / sizeof(addrs[0]); ai++) {
