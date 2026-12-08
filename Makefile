@@ -161,6 +161,7 @@ UPROGS=\
 	$U/_grind\
 	$U/_wc\
 	$U/_zombie\
+	$U/_entropy_dump\
 	$U/_logstress\
 	$U/_forphan\
 	$U/_dorphan\

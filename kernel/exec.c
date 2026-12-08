@@ -87,6 +87,7 @@ kexec(char *path, char **argv)
   // Allocate some pages at the next page boundary.
   // Make the first inaccessible as a stack guard.
   // Use the rest as the user stack.
+<<<<<<< HEAD
   // Cấp phát Stack với cơ chế ASLR (Address Space Layout Randomization)
   sz = PGROUNDUP(sz);
   uint64 sz1;
@@ -96,7 +97,18 @@ kexec(char *path, char **argv)
   
   // Cấp phát mở rộng không gian bộ nhớ (cộng thêm dung lượng dự phòng cho độ dịch)
   if((sz1 = uvmalloc(pagetable, sz, sz + (USERSTACK + 5) * PGSIZE, PTE_W)) == 0)
+=======
+  uint64 sz1;
+  sz = PGROUNDUP(sz);
+  uint64 random_gap = (rand() % 128) + 1;
+  p->aslr_stack_offset = random_gap * PGSIZE;
+  p->heap_randomized = 0;
+  sz += p->aslr_stack_offset;
+
+  if((sz1 = uvmalloc(pagetable, sz, sz + 2*PGSIZE, PTE_R | PTE_W | PTE_U)) == 0)
+>>>>>>> hungdev
     goto bad;
+  
   sz = sz1;
   
   // Thiết lập trang bảo vệ (guard page) ở đầu vùng nhớ cấp phát
@@ -142,6 +154,8 @@ kexec(char *path, char **argv)
   // Commit to the user image.
   oldpagetable = p->pagetable;
   p->pagetable = pagetable;
+  p->aslr_heap_offset = (rand() % 16 + 1) * PGSIZE;
+  sz += p->aslr_heap_offset;
   p->sz = sz;
   p->trapframe->epc = elf.entry; // initial program counter = ulib.c:start()
   p->trapframe->sp = sp;         // initial stack pointer
